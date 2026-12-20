@@ -90,6 +90,11 @@ if (Test-Path $SrcTest) {
 }
 
 if ($Deploy) {
+    $runningFiji = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'fiji|imagej' })
+    if ($runningFiji.Count -gt 0) {
+        $names = ($runningFiji | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', '
+        throw "Fiji is running: $names. Close Fiji before deploying; replacing a plugin JAR under a running JVM breaks classes that were not loaded yet."
+    }
     $Dest = Join-Path $FijiDir "plugins\$JarName"
     Copy-Item -Path $JarPath -Destination $Dest -Force
     Write-Host "Deployed to $Dest"
