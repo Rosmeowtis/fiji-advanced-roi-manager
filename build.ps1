@@ -14,6 +14,45 @@ $ClassesDir = Join-Path $TargetDir "classes"
 $TestClassesDir = Join-Path $TargetDir "test-classes"
 $JarName = "fiji-advanced-roi-manager-0.1.0-SNAPSHOT.jar"
 $JarPath = Join-Path $TargetDir $JarName
+$BundledJarPath = Join-Path $ProjectDir $JarName
+
+function Assert-FijiNotRunning {
+    $runningFiji = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'fiji|imagej' })
+    if ($runningFiji.Count -gt 0) {
+        $names = ($runningFiji | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', '
+        throw "Fiji is running: $names. Close Fiji before deploying; replacing a plugin JAR under a running JVM breaks classes that were not loaded yet."
+    }
+}
+
+function Deploy-PluginJar {
+    param([Parameter(Mandatory = $true)][string]$JarSource)
+    Assert-FijiNotRunning
+    $PluginsDir = Join-Path $FijiDir "plugins"
+    if (-not (Test-Path -LiteralPath $PluginsDir -PathType Container)) {
+        throw "Fiji plugins directory not found: $PluginsDir. Pass -FijiDir pointing to your Fiji.app directory."
+    }
+    if (-not (Test-Path -LiteralPath $JarSource -PathType Leaf)) {
+        throw "Plugin JAR not found: $JarSource"
+    }
+    $Dest = Join-Path $PluginsDir $JarName
+    Copy-Item -LiteralPath $JarSource -Destination $Dest -Force
+    Write-Host "Deployed to $Dest"
+}
+
+# Packaged release: this script and the JAR sit side by side without a source tree.
+if (-not (Test-Path -LiteralPath $SrcMain -PathType Container)) {
+    Write-Host "Running in packaged install mode (no source tree found)."
+    if (-not (Test-Path -LiteralPath $BundledJarPath -PathType Leaf)) {
+        throw "Bundled JAR not found next to build.ps1: $BundledJarPath. Extract the complete package zip or run from a source checkout."
+    }
+    if (-not $Deploy) {
+        Write-Host "Bundled JAR: $BundledJarPath"
+        Write-Host ("Install with: powershell -ExecutionPolicy Bypass -File `"{0}`" -FijiDir `"<path-to-Fiji.app>`" -Deploy" -f $PSCommandPath)
+        return
+    }
+    Deploy-PluginJar -JarSource $BundledJarPath
+    return
+}
 
 $IjJar = Get-ChildItem (Join-Path $FijiDir "jars") -Filter "ij-*.jar" | Sort-Object Name -Descending | Select-Object -First 1
 if (-not $IjJar) {
@@ -90,14 +129,7 @@ if (Test-Path $SrcTest) {
 }
 
 if ($Deploy) {
-    $runningFiji = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match 'fiji|imagej' })
-    if ($runningFiji.Count -gt 0) {
-        $names = ($runningFiji | ForEach-Object { "$($_.ProcessName) (PID $($_.Id))" }) -join ', '
-        throw "Fiji is running: $names. Close Fiji before deploying; replacing a plugin JAR under a running JVM breaks classes that were not loaded yet."
-    }
-    $Dest = Join-Path $FijiDir "plugins\$JarName"
-    Copy-Item -Path $JarPath -Destination $Dest -Force
-    Write-Host "Deployed to $Dest"
+    Deploy-PluginJar -JarSource $JarPath
 } else {
     Write-Host "Build verified successfully (not deployed; pass -Deploy to copy into $FijiDir\plugins)."
 }
