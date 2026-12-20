@@ -2,6 +2,7 @@ package io.imager.arm.model;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import io.imager.arm.color.DistinctColorPalette;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -279,6 +280,21 @@ public class TaxonomyRegistry {
         }
         sortCategories();
         notifyListeners();
+    }
+
+    /**
+     * Reassigns every category a color from a deterministic, perceptually
+     * maximally separated palette. Existing ROIs follow automatically because
+     * overlay rendering resolves colors from the category UUID.
+     */
+    public synchronized DistinctColorPalette.Palette recolorAllCategories() {
+        DistinctColorPalette.Palette palette = DistinctColorPalette.forCategoryCount(ordered.size());
+        List<String> colors = palette.getColors();
+        for (int i = 0; i < ordered.size() && i < colors.size(); i++) {
+            ordered.get(i).setStrokeHex(colors.get(i));
+        }
+        notifyListeners();
+        return palette;
     }
 
     public synchronized boolean removeCategory(String uuid) {
