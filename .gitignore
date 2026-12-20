@@ -1,0 +1,18 @@
+# Build outputs
+/target/
+*.class
+
+# IDE / build tool metadata
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Local runtime logs and OS artifacts
+*.log
+.DS_Store
+Thumbs.db
