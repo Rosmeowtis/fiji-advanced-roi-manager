@@ -1,6 +1,8 @@
 package io.imager.arm.measure;
 
+import ij.measure.Measurements;
 import ij.measure.ResultsTable;
+import ij.plugin.filter.Analyzer;
 
 import java.io.BufferedWriter;
 import java.io.File;
@@ -26,12 +28,21 @@ public final class CsvExporter {
     }
 
     public static void exportParticlesCsv(File file, List<ParticleMeasurement> rows) throws IOException {
+        exportParticlesCsv(file, rows, collectImageJColumns(rows));
+    }
+
+    private static void exportParticlesCsv(File file, List<ParticleMeasurement> rows, List<String> imagejColumns) throws IOException {
         ensureParent(file);
         try (Writer writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
             writer.write(UTF8_BOM);
             writer.write("ImageName,RoiUID,RoiName,CategoryUUID,CategoryKey,CategoryName,RoiType,Source,"
                     + "Diameter,MaxFeret,MinFeret,FeretAngle,ECD,Length,Area,Perimeter,Circularity,Solidity,"
-                    + "AspectRatio,CentroidX,CentroidY,Unit\r\n");
+                    + "AspectRatio,CentroidX,CentroidY,Unit");
+            for (String column : imagejColumns) {
+                writer.write(',');
+                writer.write(csv(column));
+            }
+            writer.write("\r\n");
             if (rows != null) {
                 for (ParticleMeasurement r : rows) {
                     writer.write(csv(r.imageName)); writer.write(',');
@@ -56,6 +67,14 @@ public final class CsvExporter {
                     writer.write(num(r.centroidX)); writer.write(',');
                     writer.write(num(r.centroidY)); writer.write(',');
                     writer.write(csv(r.unit));
+                    for (String column : imagejColumns) {
+                        writer.write(',');
+                        if (ImageJMeasurementService.LABEL_COLUMN.equals(column)) {
+                            writer.write(csv(r.imagejLabel));
+                        } else {
+                            writer.write(numOrEmpty(r.imagejMeasurements, column));
+                        }
+                    }
                     writer.write("\r\n");
                 }
             }
@@ -97,6 +116,7 @@ public final class CsvExporter {
         if (!dir.exists() && !dir.mkdirs()) {
             throw new IOException("Failed to create output directory: " + dir.getAbsolutePath());
         }
+        List<String> imagejColumns = collectImageJColumns(rows);
         Map<String, List<ParticleMeasurement>> byCat = new LinkedHashMap<String, List<ParticleMeasurement>>();
         for (ParticleMeasurement pm : rows) {
             List<ParticleMeasurement> bucket = byCat.get(pm.categoryUuid);
@@ -113,7 +133,7 @@ public final class CsvExporter {
                     : (sample.categoryUuid.length() >= 8 ? sample.categoryUuid.substring(0, 8) : sample.categoryUuid);
             String slug = sanitizeFileName(rawSlug);
             File out = new File(dir, sanitizeFileName(baseName) + "_" + slug + ".csv");
-            exportParticlesCsv(out, e.getValue());
+            exportParticlesCsv(out, e.getValue(), imagejColumns);
             written.add(out);
         }
         return written;
@@ -121,6 +141,10 @@ public final class CsvExporter {
 
     public static ResultsTable populateResultsTable(List<ParticleMeasurement> rows, String windowTitle) {
         ResultsTable rt = new ResultsTable();
+        int flags = Analyzer.getMeasurements();
+        int precision = Analyzer.getPrecision();
+        rt.setPrecision((flags & Measurements.SCIENTIFIC_NOTATION) != 0 ? -precision : precision);
+        rt.setNaNEmptyCells((flags & Measurements.NaN_EMPTY_CELLS) != 0);
         if (rows != null) {
             for (ParticleMeasurement r : rows) {
                 rt.incrementCounter();
@@ -145,12 +169,41 @@ public final class CsvExporter {
                 rt.addValue("CentroidX", r.centroidX);
                 rt.addValue("CentroidY", r.centroidY);
                 rt.addValue("Unit", r.unit == null ? "" : r.unit);
+                for (Map.Entry<String, Double> nativeColumn : r.imagejMeasurements.entrySet()) {
+                    rt.addValue(nativeColumn.getKey(), nativeColumn.getValue() == null ? Double.NaN : nativeColumn.getValue());
+                }
+                if (r.imagejLabel != null) {
+                    rt.addValue(ImageJMeasurementService.LABEL_COLUMN, r.imagejLabel);
+                }
             }
         }
         if (windowTitle != null && !windowTitle.trim().isEmpty()) {
             rt.show(windowTitle);
         }
         return rt;
+    }
+
+    private static List<String> collectImageJColumns(List<ParticleMeasurement> rows) {
+        Map<String, Boolean> seen = new LinkedHashMap<String, Boolean>();
+        if (rows != null) {
+            for (ParticleMeasurement r : rows) {
+                if (r == null) {
+                    continue;
+                }
+                for (String key : r.imagejMeasurements.keySet()) {
+                    seen.put(key, Boolean.TRUE);
+                }
+                if (r.imagejLabel != null) {
+                    seen.put(ImageJMeasurementService.LABEL_COLUMN, Boolean.TRUE);
+                }
+            }
+        }
+        return new ArrayList<String>(seen.keySet());
+    }
+
+    private static String numOrEmpty(Map<String, Double> values, String key) {
+        Double value = values == null ? null : values.get(key);
+        return value == null ? "" : num(value.doubleValue());
     }
 
     private static void ensureParent(File file) throws IOException {
