@@ -70,13 +70,14 @@ public class OverlayRenderer {
 
             Roi display = (Roi) src.clone();
             display.setName(mr.getName());
-            display.setStrokeColor(strokeColor);
-            display.setStrokeWidth(baseStrokeWidth);
+            // Roi.setFillColor clears strokeColor for area ROIs, so stroke must be applied last.
             if (!display.isLine() && fillAlpha > 0) {
                 display.setFillColor(cat.getFillColor(fillAlpha));
             } else {
                 display.setFillColor(null);
             }
+            display.setStrokeColor(strokeColor);
+            display.setStrokeWidth(baseStrokeWidth);
             overlay.add(display);
 
             if (selected) {
@@ -114,12 +115,12 @@ public class OverlayRenderer {
             double mh = Math.max(1.0, marqueeBox.height);
             Roi boxRoi = new Roi(mx, my, mw, mh);
             if (containMode) {
-                boxRoi.setStrokeColor(MARQUEE_CONTAIN_STROKE);
                 boxRoi.setFillColor(MARQUEE_CONTAIN_FILL);
+                boxRoi.setStrokeColor(MARQUEE_CONTAIN_STROKE);
                 boxRoi.setStrokeWidth(1.5f);
             } else {
-                boxRoi.setStrokeColor(MARQUEE_INTERSECT_STROKE);
                 boxRoi.setFillColor(MARQUEE_INTERSECT_FILL);
+                boxRoi.setStrokeColor(MARQUEE_INTERSECT_STROKE);
                 boxRoi.setStroke(new BasicStroke(
                         1.5f,
                         BasicStroke.CAP_BUTT,
