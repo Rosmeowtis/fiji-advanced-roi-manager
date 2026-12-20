@@ -9,10 +9,12 @@ import ij.gui.Roi;
 import ij.measure.Calibration;
 import ij.plugin.frame.RoiManager;
 import io.imager.arm.bridge.AdvancedRoiBridge;
+import io.imager.arm.color.DistinctColorPalette;
 import io.imager.arm.io.SidecarStorage;
 import io.imager.arm.measure.CategorySummaryStats;
 import io.imager.arm.measure.CsvExporter;
 import io.imager.arm.measure.DiameterMetric;
+import io.imager.arm.measure.ImageJMeasurementService;
 import io.imager.arm.measure.MeasurementService;
 import io.imager.arm.measure.ParticleMeasurement;
 import io.imager.arm.model.AnnotationDocument;
@@ -58,6 +60,7 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GridLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
@@ -392,7 +395,7 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
         categoryListPanel.setLayout(new BoxLayout(categoryListPanel, BoxLayout.Y_AXIS));
         leftWrap.add(new JScrollPane(categoryListPanel), BorderLayout.CENTER);
 
-        JPanel catBottom = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 4));
+        JPanel catBottom = new JPanel(new GridLayout(2, 1, 4, 4));
         JButton manageCatBtn = new JButton("Manage Categories...");
         manageCatBtn.addActionListener(new ActionListener() {
             @Override
@@ -425,8 +428,19 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
                 }
             }
         });
+        JButton recolorBtn = new JButton("Recolor");
+        recolorBtn.setToolTipText("Reassign every category to a perceptually maximally distinct color (CIEDE2000)");
+        recolorBtn.addActionListener(new ActionListener() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                recolorCategories();
+            }
+        });
+        JPanel catBottomRow = new JPanel(new GridLayout(1, 2, 4, 4));
+        catBottomRow.add(recolorBtn);
+        catBottomRow.add(clearSoloBtn);
         catBottom.add(manageCatBtn);
-        catBottom.add(clearSoloBtn);
+        catBottom.add(catBottomRow);
         leftWrap.add(catBottom, BorderLayout.SOUTH);
 
         // RIGHT: Split pane with ROI table (top) + live stats (bottom)
@@ -577,7 +591,7 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
                     return;
                 }
                 refreshStatsOnly();
-                CsvExporter.populateResultsTable(latestMeasurements, activeImage.getTitle() + " - Particles");
+                CsvExporter.populateResultsTable(withImageJMeasurements(activeImage, latestMeasurements), activeImage.getTitle() + " - Particles");
             }
         });
         ioBar.add(saveBtn);
@@ -779,6 +793,23 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
             calibrationBadge.setBackground(new Color(0xFE, 0xF3, 0xC7));
             calibrationBadge.setForeground(new Color(0x92, 0x40, 0x0E));
         }
+    }
+
+    private void recolorCategories() {
+        int count = registry.getAll().size();
+        if (count == 0) {
+            return;
+        }
+        DistinctColorPalette.Palette palette = registry.recolorAllCategories();
+        try {
+            registry.save();
+        } catch (IOException ex) {
+            statusLabel.setText("Recolored " + count + " categories, but saving taxonomy failed: " + ex.getMessage());
+            return;
+        }
+        statusLabel.setText(String.format(Locale.ROOT,
+                "Recolored %d categories (min pairwise deltaE00 = %.1f, mean = %.1f).",
+                count, palette.getMinDeltaE00(), palette.getMeanDeltaE00()));
     }
 
     private void rebuildCategoryPanel() {
@@ -1009,7 +1040,7 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
                 filtered.add(pm);
             }
         }
-        CsvExporter.populateResultsTable(filtered, imp.getTitle() + " - Selected Particles");
+        CsvExporter.populateResultsTable(withImageJMeasurements(imp, filtered), imp.getTitle() + " - Selected Particles");
     }
 
     private void importFromVanillaRoiManager() {
@@ -1122,11 +1153,17 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
         }
     }
 
+    private List<ParticleMeasurement> withImageJMeasurements(ImagePlus imp, List<ParticleMeasurement> rows) {
+        AnnotationDocument doc = getDocumentFor(imp, false);
+        return ImageJMeasurementService.enrichForExport(imp, doc, rows);
+    }
+
     private void exportCsv(boolean splitByCategory) {
         if (activeImage == null) {
             return;
         }
         refreshStatsOnly();
+        List<ParticleMeasurement> exportRows = withImageJMeasurements(activeImage, latestMeasurements);
         String stem = SidecarStorage.getImageStem(activeImage);
         JFileChooser fc = new JFileChooser();
         fc.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
@@ -1141,10 +1178,10 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
         try {
             File particlesCsv = new File(outDir, stem + "_particles.csv");
             File summaryCsv = new File(outDir, stem + "_summary.csv");
-            CsvExporter.exportParticlesCsv(particlesCsv, latestMeasurements);
+            CsvExporter.exportParticlesCsv(particlesCsv, exportRows);
             CsvExporter.exportSummaryCsv(summaryCsv, activeImage.getTitle(), latestSummary);
             if (splitByCategory) {
-                List<File> splits = CsvExporter.exportSplitByCategory(outDir, stem, latestMeasurements);
+                List<File> splits = CsvExporter.exportSplitByCategory(outDir, stem, exportRows);
                 statusLabel.setText("Exported particles, summary, and " + splits.size() + " split CSVs to " + outDir.getName());
             } else {
                 statusLabel.setText("Exported " + particlesCsv.getName() + " & " + summaryCsv.getName());
