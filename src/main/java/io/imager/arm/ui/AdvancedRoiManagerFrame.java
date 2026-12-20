@@ -1,6 +1,7 @@
 package io.imager.arm.ui;
 
 import ij.IJ;
+import ij.Macro;
 import ij.ImageListener;
 import ij.ImagePlus;
 import ij.WindowManager;
@@ -259,7 +260,16 @@ public class AdvancedRoiManagerFrame extends JFrame implements ImageListener, Ad
             public void actionPerformed(ActionEvent e) {
                 if (activeImage != null) {
                     WindowManager.setCurrentWindow(activeImage.getWindow());
-                    IJ.run(activeImage, "Set Scale...", "");
+                    try {
+                        IJ.run(activeImage, "Set Scale...", "");
+                    } catch (RuntimeException ex) {
+                        // ImageJ's GenericDialog.wasCanceled() sets Macro.abort, which IJ.run
+                        // surfaces as RuntimeException(Macro.MACRO_CANCELED).
+                        if (!Macro.MACRO_CANCELED.equals(ex.getMessage())) {
+                            throw ex;
+                        }
+                        return;
+                    }
                     updateCalibrationBadge(activeImage);
                     refreshAllViews();
                 }
